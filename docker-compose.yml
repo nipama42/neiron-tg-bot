@@ -1,0 +1,29 @@
+services:
+  tg-bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    # Раскомментируйте, если нужно примонтировать видео-файл:
+    # volumes:
+    #   - ./dist/7832875623785623.mp4:/app/dist/7832875623785623.mp4:ro
+    networks:
+      - bot-net
+
+  # Раскомментируйте, если запускаете PostgreSQL в том же compose:
+  # postgres:
+  #   image: postgres:16-alpine
+  #   environment:
+  #     POSTGRES_DB: neiron
+  #     POSTGRES_USER: neiron
+  #     POSTGRES_PASSWORD: secret
+  #   volumes:
+  #     - pgdata:/var/lib/postgresql/data
+  #   networks:
+  #     - bot-net
+
+networks:
+  bot-net:
+    driver: bridge
+
+# volumes:
+#   pgdata:
