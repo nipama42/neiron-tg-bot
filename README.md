@@ -1,67 +1,192 @@
-# neiron-tg-bot
+# neiron-tg-bot — Telegram Bot
 
-Telegram-бот для платформы **NEIRON** — написан на Python с использованием [aiogram 3](https://docs.aiogram.dev/).
+Python-бот для платформы Neiron на базе `aiogram 3`. Обрабатывает команды пользователей, выполняет bot-login flow (авторизацию через бот для браузерных сессий) и работает с той же PostgreSQL-базой, что и `neiron-be`.
+
+---
+
+## Содержание
+
+- [Функциональность](#функциональность)
+- [Технологический стек](#технологический-стек)
+- [Быстрый старт (разработка)](#быстрый-старт-разработка)
+- [Переменные окружения](#переменные-окружения)
+- [Команды бота](#команды-бота)
+- [Bot-Login Flow](#bot-login-flow)
+- [Структура проекта](#структура-проекта)
+- [Docker](#docker)
+
+---
 
 ## Функциональность
 
-| Команда | Описание |
-|---------|----------|
-| `/start` | Приветствие с видео + кнопка открыть Mini App |
-| `/start login_<token>` | Bot-login flow: авторизация через Telegram для веб-сайта |
-| `/start <CODE8>` | Deep link: регистрация с партнёрским/реферальным кодом |
-| `/ref` | Генерация персональной реферальной ссылки |
-| `/info` | Ссылки на поддержку и документы (Telegraph) |
+- **Onboarding**: при первом `/start` создаёт пользователя в БД, начисляет приветственные монеты, отправляет видео и кнопку для открытия Web App.
+- **Bot-Login Flow**: позволяет войти в Web App через браузер (без Telegram), авторизуя пользователя через бот с одноразовым токеном.
+- **Реферальная система**: команда `/ref` генерирует персональную реферальную ссылку.
+- **Информация**: команда `/info` — ссылки на документы и поддержку.
+- **Партнёрская интеграция**: при переходе по deep link `?start=<partner_slug>_<ref>` автоматически привязывает пользователя к партнёру.
 
-## Быстрый старт
+---
+
+## Технологический стек
+
+| Слой | Технология |
+|------|-----------|
+| Язык | Python 3.12 |
+| Telegram-фреймворк | aiogram 3 (async, FSM, Router) |
+| База данных | PostgreSQL через `asyncpg` (connection pool) |
+| JWT | PyJWT |
+| Конфигурация | pydantic-settings + python-dotenv |
+| Контейнеризация | Docker |
+
+---
+
+## Быстрый старт (разработка)
+
+### Требования
+
+- Python 3.12+
+- PostgreSQL 15+ (та же база, что у `neiron-be`)
+- pip / venv
+
+### Установка
 
 ```bash
-cp .env.example .env
-# отредактируйте .env — заполните BOT_TOKEN, DATABASE_URL, JWT_SECRET
+git clone https://github.com/your-org/neiron-tg-bot.git
+cd neiron-tg-bot
 
-# Локально
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+
 pip install -r requirements.txt
+
+cp .env.example .env
+# Заполните BOT_TOKEN, DATABASE_URL, JWT_SECRET
+```
+
+### Запуск
+
+```bash
 python main.py
-
-# Docker
-docker compose up --build
 ```
 
-## Структура
+Бот запустится в режиме long polling. Логи выводятся в stdout.
 
-```
-neiron-tg-bot/
-├── bot/
-│   ├── config.py          # Конфигурация из .env
-│   ├── db.py              # asyncpg-пул
-│   ├── jwt_utils.py       # Генерация JWT
-│   ├── sessions.py        # In-memory сессии bot-login (5 мин TTL)
-│   ├── user_service.py    # Операции с БД (users, partners, site_events)
-│   └── handlers/
-│       ├── start.py       # /start
-│       ├── ref.py         # /ref
-│       └── info.py        # /info
-├── main.py                # Точка входа
-├── requirements.txt
-├── Dockerfile
-└── docker-compose.yml
-```
+---
 
 ## Переменные окружения
 
 | Переменная | Обязательная | Описание |
-|---|---|---|
-| `BOT_TOKEN` | ✅ | Токен бота от @BotFather |
-| `DATABASE_URL` | ✅ | PostgreSQL DSN (`postgresql://user:pass@host:5432/db`) |
-| `JWT_SECRET` | ✅ | Должен совпадать с `JWT_SECRET` в neiron-be |
-| `WEB_APP_URL` | — | URL Mini App (`https://...`), нужен для кнопки |
-| `BOT_START_VIDEO_PATH` | — | Путь к mp4-файлу внутри контейнера |
-| `BOT_START_VIDEO_URL` | — | HTTPS-ссылка на видео (фолбэк) |
-| `INITIAL_COINS` | — | Начальный баланс монет (по умолчанию `20`) |
-| `PG_POOL_MAX` | — | Макс. соединений в пуле asyncpg (по умолчанию `5`) |
+|-----------|:---:|---------|
+| `BOT_TOKEN` | ✓ | Telegram Bot Token от BotFather |
+| `DATABASE_URL` | ✓ | Строка подключения PostgreSQL. Формат: `postgresql://user:pass@host:5432/db` |
+| `PG_POOL_MAX` | — | Макс. кол-во соединений в пуле (по умолчанию `5`) |
+| `JWT_SECRET` | ✓ | Секрет для подписи JWT. **Должен совпадать** с `JWT_SECRET` в `neiron-be` |
+| `WEB_APP_URL` | ✓ | URL фронтенда (напр. `https://neiron.space`) |
+| `BOT_START_VIDEO_PATH` | — | Путь к mp4-файлу внутри контейнера для welcome-видео |
+| `BOT_START_VIDEO_URL` | — | HTTPS-ссылка на видео (фолбэк, если файл не найден) |
+| `INITIAL_COINS` | — | Кол-во монет при регистрации (по умолчанию `20`) |
+| `TELEGRAPH_TERMS_URL` | — | URL пользовательского соглашения (Telegra.ph) |
+| `TELEGRAPH_PRIVACY_URL` | — | URL политики конфиденциальности (Telegra.ph) |
 
-## Bot-login и neiron-be
+---
 
-Bot-login сессии хранятся **in-memory** — подходит для одного инстанса.  
-Для горизонтального масштабирования замените `bot/sessions.py` на Redis-реализацию.
+## Команды бота
 
-JWT-токены подписываются тем же секретом что и neiron-be, поэтому после авторизации через бота пользователь сразу может работать с API без повторного входа.
+| Команда | Описание |
+|---------|---------|
+| `/start` | Онбординг нового пользователя или повторное приветствие. Поддерживает deep links: `/start <token>` (bot-login) и `/start <partner>_<ref>` (реферал) |
+| `/ref` | Показывает персональную реферальную ссылку |
+| `/info` | Ссылки на поддержку, пользовательское соглашение и политику конфиденциальности |
+
+---
+
+## Bot-Login Flow
+
+Этот механизм позволяет пользователю войти в Web App через обычный браузер (не внутри Telegram), используя бот как верификатор личности.
+
+```
+Браузер                   neiron-be              neiron-tg-bot           PostgreSQL
+   │                          │                        │                      │
+   │ GET /auth/telegram/       │                        │                      │
+   │     bot-login-url         │                        │                      │
+   │ ─────────────────────────►│                        │                      │
+   │                          │ INSERT bot_login_sessions                      │
+   │                          │ (token, status=pending) ├─────────────────────►│
+   │ ◄─────────────────────── │                        │                      │
+   │ { url: "t.me/Bot?start=TOKEN" }                   │                      │
+   │                          │                        │                      │
+   │ [Polling /bot-login-poll] │                        │                      │
+   │ ─────────────────────────►│ SELECT status …        │                      │
+   │                          │ ◄───────────────────────────────────────────  │
+   │ (status=pending, ждём…)  │                        │                      │
+   │                          │                        │                      │
+   │         Пользователь открывает бот                 │                      │
+   │                          │          /start TOKEN  │                      │
+   │                          │ ◄──────────────────────│                      │
+   │                          │                        │ find_or_create user  │
+   │                          │                        ├─────────────────────►│
+   │                          │                        │ sign JWT tokens      │
+   │                          │                        │ UPDATE sessions      │
+   │                          │                        │ (status=ok, tokens)  │
+   │                          │                        ├─────────────────────►│
+   │                          │                        │                      │
+   │ [Polling возвращает ответ]│                        │                      │
+   │ ◄─────────────────────── │ SELECT (status=ok)     │                      │
+   │ { token, refreshToken }  │ ◄───────────────────────────────────────────  │
+```
+
+**Безопасность**:
+- Токен сессии — криптографически случайный UUID (генерируется `neiron-be`)
+- TTL сессии — 5 минут (поле `expires_at`)
+- Завершение сессии атомарно (`UPDATE … WHERE token=? AND status='pending'`)
+- Использованные и просроченные сессии удаляются при следующем запросе polling
+
+---
+
+## Структура проекта
+
+```
+neiron-tg-bot/
+├── main.py               # Точка входа: создание Bot/Dispatcher, регистрация хендлеров
+├── requirements.txt
+├── bot/
+│   ├── config.py         # Настройки через pydantic-settings
+│   ├── db.py             # asyncpg connection pool
+│   ├── jwt_utils.py      # Подпись JWT (sign_tokens)
+│   ├── sessions.py       # Bot-login flow: работа с bot_login_sessions
+│   ├── user_service.py   # Поиск/создание/синхронизация пользователей в PostgreSQL
+│   └── handlers/
+│       ├── start.py      # /start — онбординг, bot-login, deep links
+│       ├── ref.py        # /ref — реферальная ссылка
+│       └── info.py       # /info — документы, поддержка
+├── Dockerfile
+├── docker-compose.yml    # Standalone запуск (только бот + внешняя БД)
+└── .env.example
+```
+
+---
+
+## Docker
+
+### Standalone запуск (только бот)
+
+```bash
+# Убедитесь, что .env заполнен и DATABASE_URL указывает на доступную БД
+docker compose up --build
+```
+
+### В составе полного стека
+
+Используйте `general-deploy/docker-compose.yml`. Сервис `neiron-tg-bot` стартует после успешного health-check `neiron-be`.
+
+### Передача видео в контейнер
+
+Если вы хотите отправлять welcome-видео из файла (а не по URL), примонтируйте директорию:
+
+```yaml
+# В docker-compose.yml добавьте в сервис neiron-tg-bot:
+volumes:
+  - /your/videos:/app/dist
+environment:
+  BOT_START_VIDEO_PATH: /app/dist/welcome.mp4
+```
